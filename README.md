@@ -18,7 +18,7 @@ so alive ones stay in the pool.
 
 A consumer (e.g. the VPS watcher) fetches
 `https://raw.githubusercontent.com/yxxrn/proxy-pool/pools-twex/twex_alive.txt?cb=<epoch>`,
-does a cheap local TCP reachability filter and atomically replaces its local pool file.
+re-validates the small alive list locally with the same HTTP check, and atomically replaces its local pool file.
 
 ## Manual run
 
