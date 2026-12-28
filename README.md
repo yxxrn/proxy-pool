@@ -29,3 +29,10 @@ gh run list --workflow=pool.yml -L 5
 
 No secrets are used; the workflow only needs the default `GITHUB_TOKEN` with
 `contents: write` to push the pool branches.
+
+## Trigger fallback
+
+GitHub's cron scheduler can delay `schedule` runs by many minutes. A consumer that
+sees stale output (>10 min) pushes a fresh root commit to the `trigger` branch
+(via a deploy key). That push matches `on.push.branches: [trigger]` and starts the
+same workflow immediately.
