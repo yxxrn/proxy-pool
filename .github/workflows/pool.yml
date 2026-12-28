@@ -19,12 +19,12 @@ jobs:
         include:
           - target: twex
             verify: https://api.twexapi.io/balance
-            max_cand: 2500
-            workers: 200
+            max_cand: 5000
+            workers: 250
           - target: weir
             verify: https://api.weirapp.io/v1/usage
-            max_cand: 2000
-            workers: 150
+            max_cand: 5000
+            workers: 250
     concurrency:
       group: pool-${{ matrix.target }}
       cancel-in-progress: false
