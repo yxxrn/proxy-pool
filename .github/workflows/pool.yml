@@ -1,0 +1,86 @@
+name: proxy-pool
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch: {}
+  push:
+    branches: [trigger]
+
+permissions:
+  contents: write
+
+jobs:
+  refresh:
+    name: refresh-${{ matrix.target }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: twex
+            verify: https://api.twexapi.io/balance
+            max_cand: 5000
+            workers: 250
+          - target: weir
+            verify: https://api.weirapp.io/v1/usage
+            max_cand: 5000
+            workers: 250
+    concurrency:
+      group: pool-${{ matrix.target }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Load previous pool
+        run: |
+          set -euo pipefail
+          BR="pools-${{ matrix.target }}"
+          if git fetch --depth 1 origin "refs/heads/$BR" 2>/dev/null; then
+            if git show "FETCH_HEAD:${{ matrix.target }}_alive.txt" > "old_${{ matrix.target }}.txt" 2>/dev/null; then
+              echo "previous pool: $(grep -vc '^#' "old_${{ matrix.target }}.txt" || true) proxies"
+            else
+              rm -f "old_${{ matrix.target }}.txt"
+              echo "no previous pool file on $BR"
+            fi
+          else
+            echo "no previous branch $BR"
+          fi
+
+      - name: Validate proxies
+        id: scrape
+        run: |
+          set -euo pipefail
+          OLD_ARGS=""
+          if [ -f "old_${{ matrix.target }}.txt" ]; then
+            OLD_ARGS="--old old_${{ matrix.target }}.txt"
+          fi
+          python3 scrape_pool.py \
+            --verify-url "${{ matrix.verify }}" \
+            --out "new_${{ matrix.target }}.txt" \
+            $OLD_ARGS \
+            --max-cand ${{ matrix.max_cand }} \
+            --workers ${{ matrix.workers }} \
+            --timeout 6 | tee scrape.log
+          ALIVE=$(sed -n 's/^ALIVE=\([0-9][0-9]*\)$/\1/p' scrape.log | tail -1)
+          echo "alive=${ALIVE:-0}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish pool
+        if: fromJSON(steps.scrape.outputs.alive) >= 10
+        env:
+          ALIVE: ${{ steps.scrape.outputs.alive }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          BR="pools-${{ matrix.target }}"
+          rm -rf publish && mkdir publish && cd publish
+          cp "../new_${{ matrix.target }}.txt" "${{ matrix.target }}_alive.txt"
+          git init -q -b "$BR"
+          git config user.name "proxy-pool-bot"
+          git config user.email "proxy-pool-bot@users.noreply.github.com"
+          git add "${{ matrix.target }}_alive.txt"
+          git commit -q -m "pool ${{ matrix.target }} $(date -u +%Y-%m-%dT%H:%M:%SZ) alive=${ALIVE}"
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:refs/heads/$BR"
+          echo "published $BR alive=${ALIVE}"
